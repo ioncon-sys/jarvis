@@ -126,6 +126,19 @@ retrieval. Memories can be viewed, edited and deleted in Settings.
 comfortably in memory, so search filters client-side over the cached collection, and
 the AI `search_tasks` tool filters on the server. Revisit if the data grows.
 
+## ADR-020 — Hosting on Firebase App Hosting
+**Status:** Accepted (owner decision, 2026-12-01). Replaces Vercel. App Hosting builds
+and serves the Next.js app (SSR + route handlers) on Cloud Run inside the same Firebase
+project, with rollouts from the GitHub repo. Configuration lives in `apphosting.yaml`
+(public web config as plain env vars; secrets via Cloud Secret Manager only). Requires
+the Blaze plan. `minInstances: 0`, `maxInstances: 2` to bound cost.
+
+## ADR-021 — Cloud Firestore, not Realtime Database
+**Status:** Accepted. Firebase has two databases. Atlas uses **Cloud Firestore**
+(queries, composite indexes, richer Security Rules, offline cache, vector search for
+AI memory). The Realtime Database is not used; if one was created it should be deleted
+or locked down (`{".read": false, ".write": false}`).
+
 ## ADR-019 — Push notifications via Firebase Cloud Messaging
 **Status:** Proposed (Phase 4). FCM web push with a service worker replaces raw
 VAPID/web-push. iOS still requires the PWA to be installed to the Home Screen (iOS

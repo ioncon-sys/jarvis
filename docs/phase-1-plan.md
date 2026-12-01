@@ -9,10 +9,10 @@ data model and boundaries that Phases 2–5 extend.
 |---|---|---|---|
 | Firebase project(s): `atlas-dev` and `atlas-prod` (or one to start) | Owner | 1.2 | Pending: web config values needed |
 | Web app registered in the Firebase project, config in `.env.local` | Owner | 1.2 | Pending |
-| Firestore database created (production mode, region e.g. `northamerica-northeast1` or `us-west1`) | Owner | 1.2 | Pending |
+| **Cloud Firestore** database created (not Realtime Database), production mode, region e.g. `northamerica-northeast1` | Owner | 1.2 | Pending |
 | Auth sign-in provider enabled (Apple / Google / email link; see ADR-003) | Owner | 1.2 | Pending |
 | Blaze plan + budget alert (Cloud Functions: audit log, account deletion; later scheduler) | Owner | 1.5 | Pending |
-| Hosting: Vercel or Firebase App Hosting | Owner | 1.7 | Decide |
+| Hosting: Firebase App Hosting (`apphosting.yaml`), connected to GitHub | Owner | 1.7 | Decided |
 | OpenAI API key | Owner | Phase 2 | — |
 | Apple Developer Program | Owner | Phase 5 | — |
 
@@ -79,7 +79,7 @@ Functions: `firebase-functions`, `firebase-admin`.
 ### 1.7 Settings, data rights, deploy
 - Settings (timezone, theme, assistant name, notification preferences stored for
   Phase 4), JSON export, delete account.
-- PWA manifest + icons. Deploy to the chosen host with separate dev/prod projects.
+- PWA manifest + icons. Deploy via Firebase App Hosting (GitHub rollouts).
 
 ## 4. Acceptance criteria → verification
 

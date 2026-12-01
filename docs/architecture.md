@@ -13,7 +13,7 @@ native Apple companion for calendar access.
  └───────┬───────────────┬─────────────────┘                        │
          │ Firestore SDK │ HTTPS + ID token                          │ Firestore SDK
          │ (rules-guarded)▼                                          │ (rules-guarded)
-         │   ┌──────── Next.js (Vercel or Firebase App Hosting) ────┐│
+         │   ┌──────── Next.js (Firebase App Hosting) ────┐│
          │   │ app/            pages, route handlers (Phase 2+)     ││
          │   │ services/       domain logic (shared)                ││
          │   │ lib/ai          provider interface + tool registry   ││
