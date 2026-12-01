@@ -16,8 +16,8 @@ are configurable and not yet chosen.
 - [Phase 1 plan](docs/phase-1-plan.md)
 
 ## Stack
-Next.js 16 (App Router, TypeScript) · Tailwind v4 · Firebase (App Hosting, Auth,
-Firestore, Cloud Functions, Cloud Messaging) · OpenAI Responses + Realtime (Phases 2–3) · Swift/EventKit
+Next.js 16 (App Router, TypeScript) · Tailwind v4 · Firebase on the free Spark plan
+(Auth, Firestore, Cloud Messaging) · OpenAI Responses + Realtime (Phases 2–3) · Swift/EventKit
 companion (Phase 5) · Vitest, Playwright, Firestore emulator.
 
 ## Getting started

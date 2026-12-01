@@ -62,7 +62,9 @@ service cloud.firestore {
       allow read: if isOwner(uid);
       allow create: if isOwner(uid) && validProfile(request.resource.data) && newTimestampsOk();
       allow update: if isOwner(uid) && validProfile(request.resource.data) && updateTimestampsOk();
-      allow delete: if false; // account deletion runs server-side
+      // Owner may delete their profile ("Delete all my data" in Settings removes the
+      // subcollections first, then this doc, then the Auth user).
+      allow delete: if isOwner(uid);
 
       // ---- tasks --------------------------------------------------------------
       function validTask(d) {
@@ -117,10 +119,29 @@ service cloud.firestore {
         allow delete: if isOwner(uid);
       }
 
-      // Audit log: written only by Cloud Functions (Admin SDK). Read-only for the owner.
+      // Audit log (append-only). Written by the client in the SAME batch as the task
+      // change it describes (no Cloud Functions on the free Spark plan, ADR-022).
+      // The rules tie each event to a real write in that batch:
+      //   - non-delete events: the task must exist after the batch with updatedAt == now
+      //   - delete events: the task must not exist after the batch
+      // Server code (Admin SDK) may record actor 'assistant'/'system'; clients only 'user'.
+      function validTaskEvent(d) {
+        let taskPath = /databases/$(database)/documents/users/$(uid)/tasks/$(d.taskId);
+        return d.keys().hasOnly(['taskId', 'type', 'actor', 'changes', 'createdAt'])
+            && d.taskId is string && d.taskId.size() <= 128
+            && d.type in ['created', 'updated', 'completed', 'reopened', 'rescheduled',
+                          'archived', 'unarchived', 'deleted']
+            && d.actor == 'user'
+            && d.changes is map
+            && d.createdAt == request.time
+            && (d.type == 'deleted'
+                  ? !existsAfter(taskPath)
+                  : existsAfter(taskPath) && getAfter(taskPath).data.updatedAt == request.time);
+      }
       match /taskEvents/{eventId} {
         allow read: if isOwner(uid);
-        allow write: if false;
+        allow create: if isOwner(uid) && validTaskEvent(request.resource.data);
+        allow update, delete: if false;
       }
 
       // ---- projects -----------------------------------------------------------

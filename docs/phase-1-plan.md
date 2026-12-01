@@ -11,8 +11,8 @@ data model and boundaries that Phases 2–5 extend.
 | Web app registered in the Firebase project, config in `.env.local` | Owner | 1.2 | Pending |
 | **Cloud Firestore** database created (not Realtime Database), production mode, region e.g. `northamerica-northeast1` | Owner | 1.2 | Pending |
 | Auth sign-in provider enabled (Apple / Google / email link; see ADR-003) | Owner | 1.2 | Pending |
-| Blaze plan + budget alert (Cloud Functions: audit log, account deletion; later scheduler) | Owner | 1.5 | Pending |
-| Hosting: Firebase App Hosting (`apphosting.yaml`), connected to GitHub | Owner | 1.7 | Decided |
+| Stay on the free Spark plan (no Cloud Functions; ADR-022) | Owner | — | Decided |
+| Hosting: local for now; free Vercel Hobby recommended for phone access (ADR-020) | Owner | 1.7 | Decide |
 | OpenAI API key | Owner | Phase 2 | — |
 | Apple Developer Program | Owner | Phase 5 | — |
 
@@ -30,7 +30,7 @@ Functions: `firebase-functions`, `firebase-admin`.
 | Admin SDK bypasses rules (Phase 2+) | `forUser(uid)` wrapper only (ADR-011), plus tests |
 | Rules/Zod drift | Shared fixtures run through both rules tests and Zod tests |
 | Recurrence duplicates | Deterministic occurrence ids (ADR-007) |
-| Firestore cost surprises | Single user is well within free quotas; budget alert on Blaze |
+| Free-tier limits | One user is far below Spark quotas (50k reads/day); Spark has no overage, it just stops until the next day |
 | iOS PWA push limits | Manifest + install prompt in Phase 1; in-app briefing fallback |
 | Apple Calendar constraints | ADR-016 decision before Phase 5 |
 
@@ -70,8 +70,8 @@ Functions: `firebase-functions`, `firebase-admin`.
 ### 1.5 Projects, Goals, Habits, Calendar view, Functions
 - Projects (milestones, progress, next action), Goals (metrics + check-ins), Habits
   (log, streaks), Calendar page (tasks by day/week/month).
-- `functions/`: task audit trigger → `taskEvents`; reference cleanup on project/goal
-  delete; `deleteAccount` callable.
+- Audit entries and reference cleanup are written in the same batch as each change;
+  "delete all data" runs in the browser.
 
 ### 1.6 Realtime and offline verification
 - Two-device sync and offline-then-reconnect e2e tests.
@@ -79,7 +79,7 @@ Functions: `firebase-functions`, `firebase-admin`.
 ### 1.7 Settings, data rights, deploy
 - Settings (timezone, theme, assistant name, notification preferences stored for
   Phase 4), JSON export, delete account.
-- PWA manifest + icons. Deploy via Firebase App Hosting (GitHub rollouts).
+- PWA manifest + icons. Deploy to the free host if the owner wants phone access.
 
 ## 4. Acceptance criteria → verification
 

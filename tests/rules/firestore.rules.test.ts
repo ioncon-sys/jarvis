@@ -18,6 +18,7 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
+  writeBatch,
 } from "firebase/firestore";
 import { afterAll, beforeAll, beforeEach, describe, it } from "vitest";
 
@@ -94,6 +95,14 @@ describe("ownership", () => {
     await assertFails(setDoc(doc(db, "users", ALICE, "tasks", "x"), task()));
   });
 
+  it("lets only the owner delete their profile doc", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "users", ALICE), { timezone: "America/Vancouver", locale: "en-CA" });
+    });
+    await assertFails(deleteDoc(doc(asUser(BOB), "users", ALICE)));
+    await assertSucceeds(deleteDoc(doc(asUser(ALICE), "users", ALICE)));
+  });
+
   it("denies anything outside /users", async () => {
     await assertFails(setDoc(doc(asUser(ALICE), "global", "x"), { a: 1 }));
   });
@@ -158,10 +167,44 @@ describe("postponement tracking", () => {
 });
 
 describe("audit log", () => {
-  it("is read-only for clients", async () => {
+  const event = (overrides: Record<string, unknown> = {}) => ({
+    taskId: "t1",
+    type: "updated",
+    actor: "user",
+    changes: { title: { old: "Renew passport", new: "Renew passport + visa" } },
+    createdAt: serverTimestamp(),
+    ...overrides,
+  });
+
+  it("accepts an event written in the same batch as the task change", async () => {
     const db = asUser(ALICE);
-    await assertFails(addDoc(collection(db, "users", ALICE, "taskEvents"), { type: "created" }));
+    const batch = writeBatch(db);
+    batch.update(doc(db, "users", ALICE, "tasks", "t1"), { title: "Renew passport + visa", updatedAt: serverTimestamp() });
+    batch.set(doc(collection(db, "users", ALICE, "taskEvents")), event());
+    await assertSucceeds(batch.commit());
     await assertSucceeds(getDocs(collection(db, "users", ALICE, "taskEvents")));
+  });
+
+  it("accepts a delete event only when the task is deleted in the same batch", async () => {
+    const db = asUser(ALICE);
+    await assertFails(addDoc(collection(db, "users", ALICE, "taskEvents"), event({ type: "deleted" })));
+    const batch = writeBatch(db);
+    batch.delete(doc(db, "users", ALICE, "tasks", "t1"));
+    batch.set(doc(collection(db, "users", ALICE, "taskEvents")), event({ type: "deleted", changes: {} }));
+    await assertSucceeds(batch.commit());
+  });
+
+  it("rejects stand-alone, forged or edited events", async () => {
+    const db = asUser(ALICE);
+    const events = collection(db, "users", ALICE, "taskEvents");
+    await assertFails(addDoc(events, event())); // no matching task write
+    await assertFails(addDoc(events, event({ actor: "assistant" })));
+    await assertFails(addDoc(events, event({ type: "hacked" })));
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "users", ALICE, "taskEvents", "e1"), { taskId: "t1", type: "created" });
+    });
+    await assertFails(updateDoc(doc(events, "e1"), { type: "deleted" }));
+    await assertFails(deleteDoc(doc(events, "e1")));
   });
 });
 

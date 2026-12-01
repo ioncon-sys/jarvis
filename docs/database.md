@@ -16,7 +16,7 @@ Conventions:
 ```
 /users/{uid}                     profile + preferences
   /tasks/{taskId}
-  /taskEvents/{eventId}          audit log — written by Cloud Function only
+  /taskEvents/{eventId}          audit log — append-only, written with each task change
   /projects/{projectId}
   /goals/{goalId}
   /goalCheckins/{checkinId}
@@ -64,8 +64,8 @@ Conventions:
 `taskId`, `type` (`created` `updated` `completed` `reopened` `rescheduled` `archived`
 `unarchived` `deleted`), `actor` (`user` `assistant` `system`, from the task's
 `source`/server context), `changes` ({field: {old, new}} or a full snapshot),
-`createdAt`. Written by a Cloud Function on every task write. Clients can read but not
-write. Powers undo, history and postponement analysis.
+`createdAt`. Written in the same batch as every task change. The rules verify that it
+matches a real write in that batch, and entries can never be edited or deleted. Powers undo, history and postponement analysis.
 
 ## `projects`
 name (1–200), description, status (`planning` `active` `on_hold` `completed`
@@ -94,7 +94,8 @@ Log: habitId (must exist), completedOn (local date), completedAt, notes.
 are automatic.
 
 ## Backups and data rights
-- Production: Firestore point-in-time recovery plus daily scheduled backups (Blaze).
+- Backups: managed backups need the paid plan, so use the JSON export in Settings
+  (manual, with an optional periodic reminder).
 - Export: Settings → download JSON of `/users/{uid}/**`.
-- Delete: a callable Cloud Function recursively deletes `/users/{uid}` and the Auth
-  user, after recent re-authentication.
+- Delete: in the browser after a recent sign-in, delete every subcollection, then
+  `/users/{uid}`, then the Auth user.

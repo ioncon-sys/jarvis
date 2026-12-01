@@ -7,14 +7,12 @@ Status values: **Accepted** (in effect), **Proposed** (awaiting owner approval),
 
 ## ADR-001 — Modular monolith: Next.js + Firebase
 **Status:** Accepted (owner decision, 2026-12-01; replaces Supabase). One Next.js app,
-with Firebase Auth, Cloud Firestore, Cloud Functions and Cloud Messaging. No
-microservices. Cloud Functions are limited to work that must run without a user
-present (audit trigger, scheduled jobs, account deletion). They are not a second
-domain layer.
+with Firebase Auth, Cloud Firestore and Cloud Messaging, all on the free **Spark**
+plan (ADR-022). No microservices and no Cloud Functions.
 
 ## ADR-002 — Repository layout at repo root
 **Status:** Accepted. This repository (`jarvis`) is the project root. Additions to the
-mandated layout: `lib/firebase/`, `lib/dates/`, `functions/` (Cloud Functions),
+mandated layout: `lib/firebase/`, `lib/dates/`,
 `firestore.rules`, `firebase.json`, `tests/rules/`, and `apple-companion/` (Phase 5).
 The Firebase setup snippet suggested `src/firebase.js` (Vite style). We use
 `lib/firebase/client.ts` with `NEXT_PUBLIC_*` variables to fit the Next.js layout.
@@ -77,8 +75,9 @@ written as an RRULE. Fields: `period` (day/week/month), `targetPerPeriod`, and o
   user's subtree; milestone belongs to exactly one parent; audit log read-only.
 - **Services** (rules can't express these): dependency-cycle detection, `dependsOn`
   target existence, recurrence calculation, duplicate detection for AI capture.
-- **Cloud Functions:** the audit log (`onDocumentWritten` on tasks → `taskEvents`) and
-  cascading cleanup when a project or goal is deleted (unset references).
+- **Services, in the same batch as the change:** the `taskEvents` audit entry (the rules
+  verify it matches a real task write in that batch), and unsetting references when a
+  project or goal is deleted.
 
 ## ADR-011 — Server access via a uid-scoped Admin SDK wrapper
 **Status:** Accepted. The Admin SDK bypasses rules, so `lib/firebase/admin.ts` exposes
@@ -86,11 +85,12 @@ only `forUser(uid)`, which returns collection references under `/users/{uid}`. T
 always comes from a verified ID token or, for scheduled jobs, from iterating owners.
 Writes from the server stamp `source: 'assistant' | 'voice' | 'system'`.
 
-## ADR-012 — Scheduling via scheduled Cloud Functions
-**Status:** Proposed (supersedes the pg_cron plan). An `onSchedule` function runs every
-5 minutes and processes due briefings, reviews and monitors. Each run is idempotent,
-keyed by `{uid}_{jobType}_{localDate}` in a `jobRuns` collection. It is independent of
-the AI. Requires the **Blaze** plan.
+## ADR-012 — Scheduling (Phase 4)
+**Status:** Deferred. Scheduled Cloud Functions need the paid Blaze plan, so they are
+out (ADR-022). Free option: a free external scheduler (for example cron-job.org) calls a
+secret-protected `/api/jobs/tick` route on the free host every 5 minutes. Runs are
+idempotent, keyed by `{uid}_{jobType}_{localDate}` in a `jobRuns` collection, and
+independent of the AI. Decide at the start of Phase 4.
 
 ## ADR-013 — Validation with Zod, shared by forms, services and AI tools
 **Status:** Proposed. Zod schemas mirror `firestore.rules`. When the two disagree, the
@@ -126,18 +126,35 @@ retrieval. Memories can be viewed, edited and deleted in Settings.
 comfortably in memory, so search filters client-side over the cached collection, and
 the AI `search_tasks` tool filters on the server. Revisit if the data grows.
 
-## ADR-020 — Hosting on Firebase App Hosting
-**Status:** Accepted (owner decision, 2026-12-01). Replaces Vercel. App Hosting builds
-and serves the Next.js app (SSR + route handlers) on Cloud Run inside the same Firebase
-project, with rollouts from the GitHub repo. Configuration lives in `apphosting.yaml`
-(public web config as plain env vars; secrets via Cloud Secret Manager only). Requires
-the Blaze plan. `minInstances: 0`, `maxInstances: 2` to bound cost.
+## ADR-020 — Hosting: free tier only
+**Status:** Proposed. The owner rejected paid hosting (Firebase App Hosting needs Blaze).
+- **Now:** run locally (`npm run dev`) on the owner's computer.
+- **Recommended for phone access:** **Vercel Hobby**. It is free for personal use and
+  runs the full Next.js app, including the server routes that Phase 2 needs to keep the
+  OpenAI key out of the browser.
+- **Alternative:** Firebase Hosting (free on Spark) with a static export. It works for
+  Phase 1 because the browser talks to Firestore directly, but it has no server, so
+  Phase 2 would still need a free server host.
 
 ## ADR-021 — Cloud Firestore, not Realtime Database
 **Status:** Accepted. Firebase has two databases. Atlas uses **Cloud Firestore**
 (queries, composite indexes, richer Security Rules, offline cache, vector search for
 AI memory). The Realtime Database is not used; if one was created it should be deleted
 or locked down (`{".read": false, ".write": false}`).
+
+## ADR-022 — Free Spark plan: no Cloud Functions
+**Status:** Accepted (owner decision, 2026-12-01). The owner does not want to pay for
+Firebase. On Spark: Auth, Firestore (50k reads / 20k writes per day free), Cloud
+Messaging and Firebase Hosting are available; Cloud Functions, App Hosting, point-in-time
+recovery and scheduled backups are not. Consequences:
+- The audit log is written by the client in the same batch as the change, verified by
+  the rules (ADR-010).
+- "Delete all my data" runs in the browser: delete the subcollections, the profile doc,
+  then the Auth user (needs a recent sign-in).
+- Backups: the JSON export in Settings (manual), with an optional reminder.
+- Server work (AI in Phase 2, jobs in Phase 4) runs on the free host's routes.
+- AI features use OpenAI's API, which is billed per use regardless of the Firebase
+  plan.
 
 ## ADR-019 — Push notifications via Firebase Cloud Messaging
 **Status:** Proposed (Phase 4). FCM web push with a service worker replaces raw
@@ -149,4 +166,5 @@ VAPID/web-push. iOS still requires the PWA to be installed to the Home Screen (i
 ## Superseded
 - *Supabase Postgres, RLS, SQL migrations, pg_cron (original ADR-001/004/010/011/012).*
   Replaced by the owner's switch to Firebase on 2026-12-01. The equivalent guarantees
-  were moved into Security Rules, services and Cloud Functions (ADR-010).
+  were moved into Security Rules and services (ADR-010).
+- *Firebase App Hosting (original ADR-020).* Rejected because it requires the paid Blaze plan.

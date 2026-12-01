@@ -13,7 +13,7 @@ native Apple companion for calendar access.
  └───────┬───────────────┬─────────────────┘                        │
          │ Firestore SDK │ HTTPS + ID token                          │ Firestore SDK
          │ (rules-guarded)▼                                          │ (rules-guarded)
-         │   ┌──────── Next.js (Firebase App Hosting) ──────────────┐│
+         │   ┌──────── Next.js (free host: Vercel Hobby / local) ───┐│
          │   │ app/            pages, route handlers (Phase 2+)     ││
          │   │ services/       domain logic (shared)                ││
          │   │ lib/ai          provider interface + tool registry   ││
@@ -21,8 +21,8 @@ native Apple companion for calendar access.
          │   └────────┬───────────────────────────┬─────────────────┘│
          ▼            ▼ Admin SDK (uid-scoped)    ▼                  ▼
  ┌──────────────────────── Firebase ──────────────────────────┐  ┌──── OpenAI ────┐
- │ Auth · Firestore (Security Rules) · Cloud Functions         │  │ Responses API  │
- │ (audit trigger, scheduled briefings) · Cloud Messaging (FCM)│  │ Realtime API   │
+ │ Auth · Firestore (Security Rules) · Cloud Messaging         │  │ Responses API  │
+ │ free Spark plan — no Cloud Functions (ADR-022)              │  │ Realtime API   │
  └─────────────────────────────────────────────────────────────┘  └────────────────┘
 ```
 
@@ -55,7 +55,6 @@ native Apple companion for calendar access.
 | `lib/firebase/client.ts` | Client SDK init (Auth, Firestore + persistent cache) | 1 ✅ |
 | `lib/firebase/admin.ts` | Admin SDK, token verification, `forUser(uid)` scope | 2 |
 | `firestore.rules` | Access control + validation (tested in `tests/rules`) | 1 ✅ |
-| `functions/` | Cloud Functions: task audit trigger, account deletion, scheduled jobs | 1 (audit), 4 (jobs) |
 | `app/(auth)` | Sign-in | 1 |
 | `app/(dashboard)/*` | Today, Inbox, Calendar, Projects, Goals, Habits, Assistant, Settings | 1 (Assistant 2) |
 | `services/*` | Domain logic | 1+ |
@@ -71,15 +70,16 @@ native Apple companion for calendar access.
 mark complete and, for a recurring task, create the next occurrence with a
 deterministic id (`{seriesId}_{date}`) so retries can't duplicate it → the local cache
 updates instantly (works offline) → it syncs to Firestore, where the rules validate it
-→ every open device gets the change through `onSnapshot` → a Cloud Function appends a
-`taskEvents` audit entry.
+→ the same batch appends a `taskEvents` audit entry, which the rules verify → every
+open device gets the change through `onSnapshot`.
 
 **AI completion (Phase 2):** "I've finished my workout" → `POST /api/assistant/chat`
 with an ID token → the server verifies the token → the model calls `search_tasks`, then
 `complete_task` → the same service runs in `forUser(uid)` scope → the tool returns a
 confirmed result → the assistant reports only what was confirmed.
 
-**Morning briefing (Phase 4):** a scheduled Cloud Function (every 5 minutes) finds users
+**Morning briefing (Phase 4):** a free external scheduler calls `/api/jobs/tick` every 5
+minutes (ADR-012). The job finds users
 whose local briefing time has passed and who have no briefing logged for that local
 date. It builds a deterministic summary (no AI needed), sends it through FCM and logs
 the result. Tapping the notification opens `/today?briefing=1`, and the user starts the
@@ -91,4 +91,4 @@ voice session themselves.
 |---|---|---|
 | local | Emulator Suite (`demo-atlas`) | Rules tests run here |
 | dev/preview | `atlas-dev` | never holds real personal data |
-| production | `atlas-prod` (Blaze plan, budget alert, PITR + scheduled backups) | sign-up disabled after owner account exists |
+| production | `project-atlas-6580b` (Spark, free) | sign-up disabled after owner account exists; JSON export for backups |
