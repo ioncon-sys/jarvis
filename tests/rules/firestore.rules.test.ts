@@ -95,6 +95,21 @@ describe("ownership", () => {
     await assertFails(setDoc(doc(db, "users", ALICE, "tasks", "x"), task()));
   });
 
+  it("lets a user create and update their own profile, but not someone else's", async () => {
+    const profile = {
+      displayName: "Alice",
+      timezone: "America/Vancouver",
+      locale: "en-CA",
+      preferences: { assistantName: "Atlas", theme: "system", quietHours: { start: "22:00", end: "07:00" } },
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    await assertFails(setDoc(doc(asUser(BOB), "users", ALICE), profile));
+    await assertSucceeds(setDoc(doc(asUser(ALICE), "users", ALICE), profile));
+    await assertSucceeds(updateDoc(doc(asUser(ALICE), "users", ALICE), { timezone: "Europe/London", updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(asUser(ALICE), "users", ALICE), { isAdmin: true, updatedAt: serverTimestamp() }));
+  });
+
   it("lets only the owner delete their profile doc", async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
       await setDoc(doc(ctx.firestore(), "users", ALICE), { timezone: "America/Vancouver", locale: "en-CA" });

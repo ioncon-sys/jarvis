@@ -2,7 +2,7 @@
 
 All user data lives under `/users/{uid}`. Access and validation are enforced by
 `firestore.rules` and tested in `tests/rules/firestore.rules.test.ts`
-(`npm run test:rules`, against the Firestore emulator).
+(`npm run test:emulator`, against the Firestore emulator).
 
 Conventions:
 - Document ids are auto ids, except recurrence occurrences (`{seriesId}_{YYYY-MM-DD}`).

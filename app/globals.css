@@ -1,26 +1,92 @@
 @import "tailwindcss";
 
+/* Theme is driven by [data-theme] on <html> (set before paint by an inline script). */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: oklch(0.982 0.003 255);
+  --surface: oklch(1 0 0);
+  --surface-2: oklch(0.962 0.005 255);
+  --fg: oklch(0.22 0.02 260);
+  --muted: oklch(0.52 0.018 260);
+  --border: oklch(0.905 0.007 255);
+  /* Brand accent — configurable; final brand not chosen yet. */
+  --accent: oklch(0.47 0.15 258);
+  --accent-fg: oklch(0.99 0 0);
+  --accent-soft: oklch(0.95 0.025 258);
+  --danger: oklch(0.55 0.19 25);
+  --danger-soft: oklch(0.965 0.025 25);
+  --warn: oklch(0.6 0.13 65);
+  --warn-soft: oklch(0.965 0.04 85);
+  --success: oklch(0.56 0.13 155);
+  --success-soft: oklch(0.96 0.035 155);
+  --ring: oklch(0.47 0.15 258 / 0.35);
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --bg: oklch(0.17 0.008 260);
+  --surface: oklch(0.205 0.009 260);
+  --surface-2: oklch(0.245 0.01 260);
+  --fg: oklch(0.94 0.005 260);
+  --muted: oklch(0.68 0.015 260);
+  --border: oklch(0.3 0.01 260);
+  --accent: oklch(0.7 0.13 258);
+  --accent-fg: oklch(0.16 0.02 260);
+  --accent-soft: oklch(0.29 0.05 258);
+  --danger: oklch(0.7 0.16 25);
+  --danger-soft: oklch(0.3 0.06 25);
+  --warn: oklch(0.78 0.12 75);
+  --warn-soft: oklch(0.3 0.05 75);
+  --success: oklch(0.72 0.13 155);
+  --success-soft: oklch(0.28 0.05 155);
+  --ring: oklch(0.7 0.13 258 / 0.4);
+  color-scheme: dark;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-ring: var(--ring);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html,
+body {
+  background: var(--bg);
+  color: var(--fg);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+}
+
+dialog::backdrop {
+  background: oklch(0.15 0.01 260 / 0.45);
+  backdrop-filter: blur(2px);
+}
+
+@keyframes atlas-pop {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+.animate-pop { animation: atlas-pop 160ms ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
 }

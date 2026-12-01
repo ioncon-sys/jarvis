@@ -156,6 +156,25 @@ recovery and scheduled backups are not. Consequences:
 - AI features use OpenAI's API, which is billed per use regardless of the Firebase
   plan.
 
+## ADR-023 — UI primitives written in-repo (shadcn/ui conventions)
+**Status:** Accepted. The shadcn/ui registry (`ui.shadcn.com`) is unreachable from the
+build environment, so the few primitives needed (Button, Input/Select/Textarea, Dialog
+on native `<dialog>`, Menu) live in `components/ui/` and follow shadcn conventions
+(`cn()` helper, CSS-variable tokens, Tailwind). They can be swapped for generated shadcn
+components later without touching screens.
+
+## ADR-024 — Signed-in area renders client-side
+**Status:** Accepted. Firebase Auth resolves in the browser and there is no server
+session, so `app/(dashboard)` waits for auth before rendering and opts out of Next.js
+instant-navigation validation (`export const instant = false`). The static shell still
+loads instantly. If server rendering of personal data is ever needed, add Firebase
+session cookies verified on the server.
+
+## ADR-025 — Time zones follow the platform tz database
+**Status:** Accepted. All local-date logic uses `Intl` / `@date-fns/tz` with IANA names.
+The current tz database (2026e) has British Columbia on UTC−7 year-round from March
+2026. Tests assert this so a regression to hard-coded offsets would be caught.
+
 ## ADR-019 — Push notifications via Firebase Cloud Messaging
 **Status:** Proposed (Phase 4). FCM web push with a service worker replaces raw
 VAPID/web-push. iOS still requires the PWA to be installed to the Home Screen (iOS

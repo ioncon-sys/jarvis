@@ -4,9 +4,11 @@ A personal AI executive assistant and life-management platform (single user,
 desktop + mobile). Working codename **Atlas**. The final name, logo, colours and voice
 are configurable and not yet chosen.
 
-> **Status:** Phase 1 in progress. The Next.js app is scaffolded, the Firebase SDK is
-> configured, and Firestore Security Rules are written and tested. No product screens
-> exist yet.
+> **Status:** Phase 1 in progress. Working now: Google sign-in, Today (top priorities
+> with reasons, overdue, carried over, upcoming deadlines, progress), Inbox, quick capture
+> (⌘K), task editing, recurring tasks, undo, live sync across devices, offline use, light
+> and dark themes, and Settings. Not built yet: Projects, Goals, Habits, Calendar (shown as
+> placeholders), and anything AI.
 
 ## Documents
 - [Architecture](docs/architecture.md)
@@ -24,17 +26,28 @@ companion (Phase 5) · Vitest, Playwright, Firestore emulator.
 ```bash
 npm install
 cp .env.example .env.local   # fill in NEXT_PUBLIC_FIREBASE_* from the Firebase console
-npm run dev
+npm run dev                   # http://localhost:3000
 ```
+Publish `firestore.rules` to your Firebase project (console → Firestore → Rules, or
+`npx firebase deploy --only firestore`) before signing in.
+
+### Local development without touching real data
+```bash
+npm run emulators       # terminal 1: Auth + Firestore emulators (needs Java 21+)
+npm run dev:emulators   # terminal 2: app wired to the emulators
+```
+The sign-in page then offers "Sign in as local test user".
 
 ## Scripts
 | Script | What it does |
 |---|---|
-| `npm run dev` | Dev server |
+| `npm run dev` | Dev server against your Firebase project |
 | `npm run build` | Production build |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | Generate route types + `tsc` |
-| `npm run test:rules` | Firestore Security Rules tests on the emulator (needs Java 21+) |
+| `npm test` | Unit tests (dates, recurrence, prioritisation) |
+| `npm run test:emulator` | Security-rules tests + service integration tests on the Firestore emulator |
+| `npm run test:e2e` | Playwright end-to-end tests (desktop + mobile) on the emulators |
 
 ## Roadmap
 1. Foundation & MVP: task/project/goal/habit management, auth, rules, realtime, offline, mobile.

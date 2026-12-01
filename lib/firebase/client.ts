@@ -8,8 +8,9 @@
 // literally (process.env.NEXT_PUBLIC_X), so each one is spelled out.
 
 import { getApp, getApps, initializeApp, type FirebaseApp, type FirebaseOptions } from "firebase/app";
-import { getAuth, type Auth } from "firebase/auth";
+import { connectAuthEmulator, getAuth, type Auth } from "firebase/auth";
 import {
+  connectFirestoreEmulator,
   getFirestore,
   initializeFirestore,
   memoryLocalCache,
@@ -27,6 +28,9 @@ const firebaseConfig: FirebaseOptions = {
   appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
 };
 
+/** Local development/testing against the Firebase Emulator Suite (never in production). */
+export const usingEmulators = process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATORS === "true";
+
 const missing = Object.entries(firebaseConfig)
   .filter(([, value]) => !value)
   .map(([key]) => key);
@@ -38,15 +42,17 @@ if (missing.length > 0) {
 }
 
 // Reuse the existing app across hot reloads and server/client module instances.
-export const app: FirebaseApp = getApps().length ? getApp() : initializeApp(firebaseConfig);
+const isFreshApp = getApps().length === 0;
+export const app: FirebaseApp = isFreshApp ? initializeApp(firebaseConfig) : getApp();
 
 export const auth: Auth = getAuth(app);
 
 function createFirestore(): Firestore {
   try {
     return initializeFirestore(app, {
+      ignoreUndefinedProperties: true,
       // Browser: IndexedDB cache shared across tabs, giving offline reads/writes that
-      // sync on reconnect. Server rendering has no IndexedDB, so use memory there.
+      // sync on reconnect (ADR-015). Server rendering has no IndexedDB: use memory.
       localCache:
         typeof window === "undefined"
           ? memoryLocalCache()
@@ -59,3 +65,8 @@ function createFirestore(): Firestore {
 }
 
 export const db: Firestore = createFirestore();
+
+if (usingEmulators && isFreshApp) {
+  connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
+  connectFirestoreEmulator(db, "127.0.0.1", 8080);
+}

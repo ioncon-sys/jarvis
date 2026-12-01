@@ -41,24 +41,25 @@ Functions: `firebase-functions`, `firebase-admin`.
 - [x] `firebase` SDK installed; `lib/firebase/client.ts` (Auth + Firestore with offline cache)
 - [x] `.env.example`, `.gitignore` (env files and service-account keys excluded)
 - [x] `firebase.json`, `firestore.rules`, `firestore.indexes.json`
-- [x] Rules tests on the emulator (`npm run test:rules`, 16 passing)
-- [ ] shadcn/ui init, Prettier, Playwright, GitHub Actions CI (typecheck, lint, unit,
-      rules on emulator, e2e)
+- [x] Rules tests on the emulator (`npm run test:emulator`)
+- [x] Vitest unit tests, emulator tests (rules + services), Playwright e2e on emulators
+- [x] UI primitives in shadcn style (ADR-023)
+- [ ] GitHub Actions CI (typecheck, lint, unit, emulator, e2e)
 
-### 1.2 Auth
+### 1.2 Auth — **done**
 - Auth provider + `AuthGate` client component; sign-in page; sign-out.
 - First sign-in creates `/users/{uid}` with default preferences (rules-validated).
 - Security headers (CSP allowing Firebase domains, HSTS, frame-ancestors).
 - Emulator wiring for local dev (`connectAuthEmulator`/`connectFirestoreEmulator`).
 
-### 1.3 Domain layer
+### 1.3 Domain layer — **done for tasks**; projects/goals/habits services in 1.5
 - `lib/validation` (Zod mirrors of the rules), `lib/dates` (today in the user's
   timezone, overdue, RRULE next occurrence, DST-safe).
 - `services/task-service.ts`, `project-service.ts`, `goal-service.ts`,
   `habit-service.ts`, `profile-service.ts`.
 - Unit tests, plus service integration tests against the emulator.
 
-### 1.4 App shell, Today, Inbox, Quick Capture
+### 1.4 App shell, Today, Inbox, Quick Capture — **done**
 - Responsive shell (sidebar on desktop, bottom nav on mobile), themes, configurable
   assistant name.
 - Quick Capture (button + ⌘K) → Inbox.
@@ -91,7 +92,7 @@ Functions: `firebase-functions`, `firebase-admin`.
 | Desktop and mobile | Playwright desktop + iPhone/Pixel emulation |
 | Changes synchronize | Playwright with two contexts |
 | Data persists across sign-out/in | Playwright |
-| Database access secured | `npm run test:rules` (ownership, validation, references) |
+| Database access secured | `npm run test:emulator` (ownership, validation, references) |
 
 ## 5. Out of scope for Phase 1
 AI, NL parsing, voice, push delivery, scheduled jobs, Apple Calendar sync.
