@@ -1,13 +1,25 @@
 node_modules/
 .next/
 out/
+build/
 coverage/
 playwright-report/
 test-results/
-.env
-.env*.local
+*.tsbuildinfo
+next-env.d.ts
 .vercel
-supabase/.branches
-supabase/.temp
+*.pem
 *.log
 .DS_Store
+
+# env files — never commit real values; the template is allowed
+.env
+.env*
+!.env.example
+
+# Firebase local state and service-account keys
+.firebase/
+firebase-debug*.log
+firestore-debug.log
+ui-debug.log
+*-service-account*.json

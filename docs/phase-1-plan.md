@@ -1,110 +1,97 @@
 # Phase 1 — Foundation and MVP (no AI)
 
-**Goal:** a reliable, secure personal task manager usable on desktop and mobile, with
-the data model and boundaries that Phases 2–5 build on.
+**Goal:** a reliable, secure personal task manager on desktop and mobile, built on the
+data model and boundaries that Phases 2–5 extend.
 
-## 1. Dependencies and prerequisites
+## 1. Prerequisites
 
-| Item | Owner | Needed by |
-|---|---|---|
-| Supabase account: **two projects** (dev, prod), Pro plan for prod (PITR backups) | Owner | Milestone 1.1 |
-| Vercel account linked to this GitHub repo | Owner | Milestone 1.7 |
-| Domain (optional now; required for stable PWA install + push origin) | Owner | Phase 4 |
-| OpenAI API key | Owner | Phase 2 |
-| Apple Developer Program membership | Owner | Phase 5 |
-| Error monitoring (Sentry free tier recommended) | Owner | Milestone 1.7 |
+| Item | Owner | Needed by | Status |
+|---|---|---|---|
+| Firebase project(s): `atlas-dev` and `atlas-prod` (or one to start) | Owner | 1.2 | Pending: web config values needed |
+| Web app registered in the Firebase project, config in `.env.local` | Owner | 1.2 | Pending |
+| Firestore database created (production mode, region e.g. `northamerica-northeast1` or `us-west1`) | Owner | 1.2 | Pending |
+| Auth sign-in provider enabled (Apple / Google / email link; see ADR-003) | Owner | 1.2 | Pending |
+| Blaze plan + budget alert (Cloud Functions: audit log, account deletion; later scheduler) | Owner | 1.5 | Pending |
+| Hosting: Vercel or Firebase App Hosting | Owner | 1.7 | Decide |
+| OpenAI API key | Owner | Phase 2 | — |
+| Apple Developer Program | Owner | Phase 5 | — |
 
-Libraries (kept minimal): `next`, `react`, `typescript`, `tailwindcss`, `shadcn/ui`
-(+ Radix), `@supabase/supabase-js`, `@supabase/ssr`, `zod`, `react-hook-form`,
-`@tanstack/react-query`, `rrule`, `date-fns` + `@date-fns/tz`, `lucide-react`,
-`sonner` (toasts/undo). Dev: `vitest`, `@testing-library/react`, `playwright`,
-`supabase` CLI, `eslint`, `prettier`.
+Libraries: `next`, `react`, `firebase` ✅, `tailwindcss` ✅, shadcn/ui, `zod`,
+`react-hook-form`, `rrule`, `date-fns` + `@date-fns/tz`, `lucide-react`, `sonner`.
+Dev: `firebase-tools` ✅, `@firebase/rules-unit-testing` ✅, `vitest` ✅, Playwright.
+Functions: `firebase-functions`, `firebase-admin`.
 
 ## 2. Risks
 
-| Risk | Impact | Mitigation |
-|---|---|---|
-| Timezone/DST bugs in "today/overdue" logic | Wrong briefings, wrong overdue | Floating dates (ADR-005); one `lib/dates` module; unit tests at DST boundaries for America/Vancouver |
-| RLS gaps | Data exposure | Composite FKs, `anon` revoked, pgTAP tests in CI, no service-role in request paths |
-| Recurrence duplicates (double-tap, retries) | Duplicate tasks | Atomic idempotent `complete_task()` + unique index |
-| iOS PWA limits (push only when installed to Home Screen, iOS 16.4+; storage eviction) | Notifications unreliable | Manifest + install prompt in Phase 1; in-app briefing always available |
-| Offline expectation in spec | Scope creep | ADR-015: optimistic + retry now, full offline later |
-| Apple Calendar native constraints | Phase 5 slips | ADR-016: decide macOS vs iOS vs CalDAV before Phase 5 |
-| Vercel cron granularity | Briefings late/missed | ADR-012: pg_cron |
-| Over-building before MVP works | Delay | Milestones below; each ends in a working, tested slice |
+| Risk | Mitigation |
+|---|---|
+| Timezone/DST bugs | Floating dates (ADR-005), one `lib/dates` module, DST-boundary tests |
+| Rules gaps | Every rule has tests, and a mutation check proved the tests can fail |
+| Admin SDK bypasses rules (Phase 2+) | `forUser(uid)` wrapper only (ADR-011), plus tests |
+| Rules/Zod drift | Shared fixtures run through both rules tests and Zod tests |
+| Recurrence duplicates | Deterministic occurrence ids (ADR-007) |
+| Firestore cost surprises | Single user is well within free quotas; budget alert on Blaze |
+| iOS PWA push limits | Manifest + install prompt in Phase 1; in-app briefing fallback |
+| Apple Calendar constraints | ADR-016 decision before Phase 5 |
 
 ## 3. Milestones
 
-Each milestone ends with: tests green, docs updated, commit pushed.
+### 1.1 Scaffold and tooling — **done**
+- [x] Next.js 16 (App Router, TS, Tailwind v4, ESLint)
+- [x] `firebase` SDK installed; `lib/firebase/client.ts` (Auth + Firestore with offline cache)
+- [x] `.env.example`, `.gitignore` (env files and service-account keys excluded)
+- [x] `firebase.json`, `firestore.rules`, `firestore.indexes.json`
+- [x] Rules tests on the emulator (`npm run test:rules`, 16 passing)
+- [ ] shadcn/ui init, Prettier, Playwright, GitHub Actions CI (typecheck, lint, unit,
+      rules on emulator, e2e)
 
-### 1.1 Scaffold and tooling
-- Next.js (App Router, TS strict, `src`-less layout per mandate), Tailwind, shadcn/ui,
-  ESLint/Prettier, Vitest, Playwright.
-- `supabase init`, link dev project; `config.toml` with **signups disabled**, OTP
-  email, MFA TOTP enabled.
-- Apply migrations; generate DB types (`supabase gen types`) into `lib/database/types.ts`.
-- Convert RLS smoke test into pgTAP (`supabase/tests/*.test.sql`).
-- GitHub Actions CI: typecheck, lint, unit tests, `supabase db start` + `supabase test db`,
-  Playwright against local stack.
-
-### 1.2 Auth and security baseline
-- `@supabase/ssr` browser/server clients; middleware session refresh; protected
-  `(dashboard)` layout; sign-in (email OTP), MFA enrolment + challenge; sign-out.
-- Security headers (CSP, HSTS, frame-ancestors none, referrer policy) in
-  `next.config`; Origin check helper for mutating route handlers.
-- Owner account creation documented in README.
+### 1.2 Auth
+- Auth provider + `AuthGate` client component; sign-in page; sign-out.
+- First sign-in creates `/users/{uid}` with default preferences (rules-validated).
+- Security headers (CSP allowing Firebase domains, HSTS, frame-ancestors).
+- Emulator wiring for local dev (`connectAuthEmulator`/`connectFirestoreEmulator`).
 
 ### 1.3 Domain layer
-- `lib/validation` Zod schemas; `lib/dates` (user "today", overdue, DST-safe
-  combine of local date+time → instant, RRULE next occurrence).
+- `lib/validation` (Zod mirrors of the rules), `lib/dates` (today in the user's
+  timezone, overdue, RRULE next occurrence, DST-safe).
 - `services/task-service.ts`, `project-service.ts`, `goal-service.ts`,
-  `habit-service.ts`, `preferences-service.ts` — all take a user-scoped client.
-- Route handlers in `app/api` per `docs/api.md`.
-- Unit tests for dates/recurrence/services; integration tests for route handlers
-  against the local Supabase stack.
+  `habit-service.ts`, `profile-service.ts`.
+- Unit tests, plus service integration tests against the emulator.
 
-### 1.4 App shell, design system, Today, Inbox
-- Responsive shell: sidebar (desktop) / bottom nav (mobile), theme (system/light/dark),
-  configurable assistant name/brand tokens.
-- Persistent **Quick Capture** (button + `⌘K`/`Ctrl+K`): title-first, inline date
-  chips; lands in Inbox. (Natural-language parsing arrives in Phase 2.)
-- **Today:** greeting, date, progress ring, top-3 priorities (rule-based: overdue →
-  due today → critical/high → scheduled today; transparent reasons shown), scheduled,
-  overdue, upcoming deadlines, placeholder slots for calendar/AI recommendations.
-- **Inbox:** capture, triage (assign date/project/priority, move to Not Started).
-- Task row + detail sheet: edit all fields, complete/reopen, reschedule shortcuts
-  (Tomorrow, Next week, Pick date), archive, dependencies; undo toast.
+### 1.4 App shell, Today, Inbox, Quick Capture
+- Responsive shell (sidebar on desktop, bottom nav on mobile), themes, configurable
+  assistant name.
+- Quick Capture (button + ⌘K) → Inbox.
+- Today: greeting, progress, top 3 (rule-based, with visible reasons), scheduled,
+  overdue, upcoming deadlines.
+- Inbox triage; task detail sheet; reschedule shortcuts; undo toast; pending-sync
+  indicator.
 
-### 1.5 Projects, Goals, Habits
-- Projects list/detail: status, priority, dates, milestones, tasks, progress
-  (task-based for projects), "next action" = first open unblocked task.
-- Goals list/detail: horizon, metric (start/target/current) with check-ins,
-  milestones, linked projects/tasks.
-- Habits: create, log today, streak and period completion.
-- Calendar page: day/week/month views of scheduled and due tasks (events arrive in Phase 5).
+### 1.5 Projects, Goals, Habits, Calendar view, Functions
+- Projects (milestones, progress, next action), Goals (metrics + check-ins), Habits
+  (log, streaks), Calendar page (tasks by day/week/month).
+- `functions/`: task audit trigger → `taskEvents`; reference cleanup on project/goal
+  delete; `deleteAccount` callable.
 
-### 1.6 Realtime and resilience
-- Realtime subscriptions → TanStack Query invalidation; reconnect handling.
-- Optimistic mutations with rollback and retry; "unsynced" indicator.
+### 1.6 Realtime and offline verification
+- Two-device sync and offline-then-reconnect e2e tests.
 
-### 1.7 Settings, data rights, deployment
-- Settings: profile (timezone, locale), theme, assistant name/personality, notification
-  preferences (stored now, used in Phase 4), data export (JSON), delete all data.
-- PWA manifest + icons (enables iOS Home Screen install ahead of Phase 4).
-- Vercel production + preview with separate Supabase projects; Sentry; env docs.
+### 1.7 Settings, data rights, deploy
+- Settings (timezone, theme, assistant name, notification preferences stored for
+  Phase 4), JSON export, delete account.
+- PWA manifest + icons. Deploy to the chosen host with separate dev/prod projects.
 
 ## 4. Acceptance criteria → verification
 
 | Criterion | Verified by |
 |---|---|
-| User can log in | Playwright: OTP sign-in via local Inbucket mailbox |
-| Create / edit / complete tasks | Playwright + service integration tests |
-| Organize tasks into projects | Playwright |
-| Desktop and mobile | Playwright projects for desktop Chrome + iPhone/Pixel emulation |
-| Changes synchronize | Playwright: two browser contexts, change in one appears in other |
+| User can log in | Playwright against the Auth emulator |
+| Create / edit / complete tasks | Playwright + service tests |
+| Organize into projects | Playwright |
+| Desktop and mobile | Playwright desktop + iPhone/Pixel emulation |
+| Changes synchronize | Playwright with two contexts |
 | Data persists across sign-out/in | Playwright |
-| Database access secured | pgTAP RLS suite (cross-user read/write/reference), anon denied |
+| Database access secured | `npm run test:rules` (ownership, validation, references) |
 
-## 5. Explicitly out of scope for Phase 1
-AI features, natural-language parsing, voice, push delivery, scheduled jobs, Apple
-Calendar sync, full offline queue.
+## 5. Out of scope for Phase 1
+AI, NL parsing, voice, push delivery, scheduled jobs, Apple Calendar sync.

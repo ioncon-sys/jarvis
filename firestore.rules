@@ -1,0 +1,237 @@
+rules_version = '2';
+
+// Project Atlas — Firestore Security Rules
+//
+// Data model (see docs/database.md): everything a user owns lives under /users/{uid}.
+// A signed-in user can only touch their own subtree; everything else is denied.
+// Rules also validate shape, enums and cross-references so a buggy client (or, later,
+// a misbehaving AI tool running in the browser) cannot write malformed data.
+//
+// Server code using the Admin SDK BYPASSES these rules; it must scope every access to
+// the verified caller's uid (see lib/firebase/admin.ts, Phase 2).
+//
+// Conventions:
+//   dates   'YYYY-MM-DD' strings (floating local dates, ADR-005)
+//   times   'HH:MM' strings
+//   instants Firestore Timestamps; createdAt/updatedAt must equal request.time
+//            (i.e. written with serverTimestamp()).
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+
+    // ---- generic validators -------------------------------------------------
+    function isDate(v) { return v is string && v.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
+    function isTime(v) { return v is string && v.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'); }
+    function optDate(d, k) { return !(k in d) || d[k] == null || isDate(d[k]); }
+    function optTime(d, k) { return !(k in d) || d[k] == null || isTime(d[k]); }
+    function optStr(d, k, max) { return !(k in d) || d[k] == null || (d[k] is string && d[k].size() <= max); }
+    function optNum(d, k) { return !(k in d) || d[k] == null || d[k] is number; }
+    function optTs(d, k) { return !(k in d) || d[k] == null || d[k] is timestamp; }
+    function reqStr(d, k, min, max) { return k in d && d[k] is string && d[k].size() >= min && d[k].size() <= max; }
+    function isPriority(v) { return v in ['critical', 'high', 'medium', 'low']; }
+    function isSource(v) { return v in ['manual', 'quick_capture', 'assistant', 'voice', 'recurrence', 'import']; }
+    function val(d, k) { return k in d ? d[k] : null; }
+
+    function newTimestampsOk() {
+      return request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+    }
+    function updateTimestampsOk() {
+      return request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.updatedAt == request.time;
+    }
+
+    match /users/{uid} {
+      // Reference to a sibling document in this user's subtree must exist (or be null).
+      function optRef(d, k, coll) {
+        return !(k in d) || d[k] == null
+            || (d[k] is string && exists(/databases/$(database)/documents/users/$(uid)/$(coll)/$(d[k])));
+      }
+
+      // ---- profile + preferences (single doc) --------------------------------
+      function validProfile(d) {
+        return d.keys().hasOnly(['displayName', 'timezone', 'locale', 'preferences', 'createdAt', 'updatedAt'])
+            && optStr(d, 'displayName', 100)
+            && reqStr(d, 'timezone', 1, 64)
+            && reqStr(d, 'locale', 2, 20)
+            && (!('preferences' in d) || d.preferences is map);
+      }
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid) && validProfile(request.resource.data) && newTimestampsOk();
+      allow update: if isOwner(uid) && validProfile(request.resource.data) && updateTimestampsOk();
+      allow delete: if false; // account deletion runs server-side
+
+      // ---- tasks --------------------------------------------------------------
+      function validTask(d) {
+        return d.keys().hasOnly([
+                 'title', 'description', 'status', 'priority',
+                 'dueDate', 'dueTime', 'scheduledDate', 'scheduledTime', 'estimatedMinutes',
+                 'projectId', 'goalId', 'milestoneId', 'dependsOn',
+                 'recurrenceRule', 'recurrenceSeriesId', 'recurrenceOccurrence',
+                 'postponeCount', 'lastPostponedAt', 'sortOrder', 'source',
+                 'completedAt', 'archivedAt', 'createdAt', 'updatedAt'])
+            && d.keys().hasAll(['title', 'status', 'priority', 'source', 'postponeCount', 'createdAt', 'updatedAt'])
+            && reqStr(d, 'title', 1, 500)
+            && optStr(d, 'description', 10000)
+            && d.status in ['inbox', 'not_started', 'in_progress', 'completed', 'cancelled']
+            && isPriority(d.priority)
+            && isSource(d.source)
+            && optDate(d, 'dueDate') && optTime(d, 'dueTime')
+            && optDate(d, 'scheduledDate') && optTime(d, 'scheduledTime')
+            && (val(d, 'dueTime') == null || val(d, 'dueDate') != null)
+            && (val(d, 'scheduledTime') == null || val(d, 'scheduledDate') != null)
+            && (!('estimatedMinutes' in d) || d.estimatedMinutes == null
+                || (d.estimatedMinutes is int && d.estimatedMinutes >= 1 && d.estimatedMinutes <= 10080))
+            && optStr(d, 'recurrenceRule', 500)
+            && (val(d, 'recurrenceRule') == null || val(d, 'recurrenceSeriesId') is string)
+            && optDate(d, 'recurrenceOccurrence')
+            && (!('dependsOn' in d) || (d.dependsOn is list && d.dependsOn.size() <= 20))
+            && d.postponeCount is int && d.postponeCount >= 0
+            && optNum(d, 'sortOrder')
+            && optTs(d, 'lastPostponedAt') && optTs(d, 'archivedAt')
+            // completedAt is present exactly when status is completed
+            && ((d.status == 'completed') == (val(d, 'completedAt') is timestamp))
+            && optRef(d, 'projectId', 'projects')
+            && optRef(d, 'goalId', 'goals')
+            && optRef(d, 'milestoneId', 'milestones');
+      }
+      // A due or scheduled date moving later counts as one postponement.
+      function movedLater(k) {
+        return val(resource.data, k) is string && val(request.resource.data, k) is string
+            && request.resource.data[k] > resource.data[k];
+      }
+      function postponeCountOk() {
+        let postponed = movedLater('dueDate') || movedLater('scheduledDate');
+        return request.resource.data.postponeCount == resource.data.postponeCount + (postponed ? 1 : 0);
+      }
+
+      match /tasks/{taskId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && validTask(request.resource.data)
+                      && request.resource.data.postponeCount == 0 && newTimestampsOk();
+        allow update: if isOwner(uid) && validTask(request.resource.data)
+                      && postponeCountOk() && updateTimestampsOk();
+        allow delete: if isOwner(uid);
+      }
+
+      // Audit log: written only by Cloud Functions (Admin SDK). Read-only for the owner.
+      match /taskEvents/{eventId} {
+        allow read: if isOwner(uid);
+        allow write: if false;
+      }
+
+      // ---- projects -----------------------------------------------------------
+      function validProject(d) {
+        return d.keys().hasOnly(['name', 'description', 'status', 'priority', 'goalId',
+                                 'startDate', 'targetDate', 'completedAt', 'archivedAt', 'createdAt', 'updatedAt'])
+            && reqStr(d, 'name', 1, 200)
+            && optStr(d, 'description', 5000)
+            && d.status in ['planning', 'active', 'on_hold', 'completed', 'cancelled']
+            && isPriority(d.priority)
+            && optDate(d, 'startDate') && optDate(d, 'targetDate')
+            && (val(d, 'startDate') == null || val(d, 'targetDate') == null || d.targetDate >= d.startDate)
+            && optTs(d, 'completedAt') && optTs(d, 'archivedAt')
+            && optRef(d, 'goalId', 'goals');
+      }
+      match /projects/{projectId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && validProject(request.resource.data) && newTimestampsOk();
+        allow update: if isOwner(uid) && validProject(request.resource.data) && updateTimestampsOk();
+        allow delete: if isOwner(uid);
+      }
+
+      // ---- goals --------------------------------------------------------------
+      function validGoal(d) {
+        return d.keys().hasOnly(['name', 'description', 'category', 'horizon', 'status', 'targetDate',
+                                 'metricUnit', 'metricStart', 'metricTarget', 'metricCurrent',
+                                 'achievedAt', 'archivedAt', 'createdAt', 'updatedAt'])
+            && reqStr(d, 'name', 1, 200)
+            && optStr(d, 'description', 5000)
+            && optStr(d, 'category', 50)
+            && d.horizon in ['short', 'medium', 'long']
+            && d.status in ['active', 'paused', 'achieved', 'abandoned']
+            && optDate(d, 'targetDate')
+            && optStr(d, 'metricUnit', 30)
+            && optNum(d, 'metricStart') && optNum(d, 'metricTarget') && optNum(d, 'metricCurrent')
+            && optTs(d, 'achievedAt') && optTs(d, 'archivedAt');
+      }
+      match /goals/{goalId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && validGoal(request.resource.data) && newTimestampsOk();
+        allow update: if isOwner(uid) && validGoal(request.resource.data) && updateTimestampsOk();
+        allow delete: if isOwner(uid);
+      }
+
+      match /goalCheckins/{checkinId} {
+        function validCheckin(d) {
+          return d.keys().hasOnly(['goalId', 'value', 'note', 'recordedAt', 'createdAt'])
+              && d.goalId is string && optRef(d, 'goalId', 'goals')
+              && optNum(d, 'value') && optStr(d, 'note', 2000)
+              && d.recordedAt is timestamp && d.createdAt == request.time;
+        }
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && validCheckin(request.resource.data);
+        allow update: if false;
+        allow delete: if isOwner(uid);
+      }
+
+      // ---- milestones (belong to exactly one project or goal) -----------------
+      function validMilestone(d) {
+        return d.keys().hasOnly(['projectId', 'goalId', 'title', 'targetDate', 'completedAt',
+                                 'sortOrder', 'createdAt', 'updatedAt'])
+            && reqStr(d, 'title', 1, 200)
+            && ((val(d, 'projectId') == null) != (val(d, 'goalId') == null))
+            && optRef(d, 'projectId', 'projects') && optRef(d, 'goalId', 'goals')
+            && optDate(d, 'targetDate') && optTs(d, 'completedAt') && optNum(d, 'sortOrder');
+      }
+      match /milestones/{milestoneId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && validMilestone(request.resource.data) && newTimestampsOk();
+        allow update: if isOwner(uid) && validMilestone(request.resource.data) && updateTimestampsOk();
+        allow delete: if isOwner(uid);
+      }
+
+      // ---- habits -------------------------------------------------------------
+      function validHabit(d) {
+        return d.keys().hasOnly(['name', 'description', 'goalId', 'period', 'targetPerPeriod',
+                                 'preferredWeekdays', 'active', 'archivedAt', 'createdAt', 'updatedAt'])
+            && reqStr(d, 'name', 1, 200)
+            && optStr(d, 'description', 2000)
+            && d.period in ['day', 'week', 'month']
+            && d.targetPerPeriod is int && d.targetPerPeriod >= 1 && d.targetPerPeriod <= 100
+            && (!('preferredWeekdays' in d) || d.preferredWeekdays == null
+                || (d.preferredWeekdays is list && d.preferredWeekdays.toSet().difference([1, 2, 3, 4, 5, 6, 7].toSet()).size() == 0))
+            && d.active is bool
+            && optTs(d, 'archivedAt')
+            && optRef(d, 'goalId', 'goals');
+      }
+      match /habits/{habitId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && validHabit(request.resource.data) && newTimestampsOk();
+        allow update: if isOwner(uid) && validHabit(request.resource.data) && updateTimestampsOk();
+        allow delete: if isOwner(uid);
+      }
+
+      match /habitLogs/{logId} {
+        function validHabitLog(d) {
+          return d.keys().hasOnly(['habitId', 'completedOn', 'completedAt', 'notes'])
+              && d.habitId is string && optRef(d, 'habitId', 'habits')
+              && isDate(d.completedOn) && d.completedAt is timestamp
+              && optStr(d, 'notes', 2000);
+        }
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && validHabitLog(request.resource.data);
+        allow update: if isOwner(uid) && validHabitLog(request.resource.data);
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    // Default deny for everything not matched above.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

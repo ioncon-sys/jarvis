@@ -1,122 +1,139 @@
 # Architecture Decision Record
 
 Status values: **Accepted** (in effect), **Proposed** (awaiting owner approval),
-**Deferred** (decided later, in the phase noted).
+**Deferred** (decided in the phase noted), **Superseded**.
 
 ---
 
-## ADR-001 — Modular monolith on Next.js + Supabase + Vercel
-**Status:** Accepted (mandated). One deployable. Domain logic in `services/`; no
-microservices. Revisit only if a component has a genuinely different runtime need (the
-Apple companion is the one exception and is a separate native app by necessity).
+## ADR-001 — Modular monolith: Next.js + Firebase
+**Status:** Accepted (owner decision, 2026-12-01; replaces Supabase). One Next.js app,
+with Firebase Auth, Cloud Firestore, Cloud Functions and Cloud Messaging. No
+microservices. Cloud Functions are limited to work that must run without a user
+present (audit trigger, scheduled jobs, account deletion). They are not a second
+domain layer.
 
 ## ADR-002 — Repository layout at repo root
-**Status:** Proposed. The mandate shows a `project-atlas/` folder; this repository
-(`jarvis`) *is* the project, so the structure lives at the root. Additions to the
-mandated layout: `lib/dates/` (timezone + recurrence), `scripts/`, `docs/phase-*.md`,
-`supabase/tests/`. `apple-companion/` will be a top-level directory in this repo
-(single owner, easier to keep API contracts in sync).
+**Status:** Accepted. This repository (`jarvis`) is the project root. Additions to the
+mandated layout: `lib/firebase/`, `lib/dates/`, `functions/` (Cloud Functions),
+`firestore.rules`, `firebase.json`, `tests/rules/`, and `apple-companion/` (Phase 5).
+The Firebase setup snippet suggested `src/firebase.js` (Vite style). We use
+`lib/firebase/client.ts` with `NEXT_PUBLIC_*` variables to fit the Next.js layout.
 
-## ADR-003 — Supabase Auth: email magic link/OTP + TOTP MFA, signups disabled
+## ADR-003 — Firebase Auth, single owner, sign-up disabled
 **Status:** Proposed.
-- Single-user product: public signups **disabled** in the Supabase project; the owner
-  account is created once via the dashboard/CLI invite.
-- Primary sign-in: email one-time code / magic link (no password to leak). TOTP MFA
-  required for the session to reach AAL2; protected routes require AAL2 once enrolled.
-  Passkeys can be added when Supabase support is GA in our project.
-- Sessions via `@supabase/ssr` HTTP-only cookies; middleware refreshes tokens.
-- Long-lived sessions on mobile PWA (refresh tokens) so the morning briefing tap opens
-  straight into the app.
+- Sign-in method: **Sign in with Apple** (fits the Apple ecosystem) or **Google**, plus
+  an email-link fallback. Owner to choose.
+- After the owner account exists, turn off "Enable create (sign-up)" in
+  Authentication → Settings → User actions. Rules already confine every user to their
+  own subtree, so a stray account would see nothing.
+- MFA (TOTP/SMS) requires upgrading Auth to Identity Platform (free at this scale).
+  Recommended for production.
+- Server calls send the Firebase ID token (`Authorization: Bearer`), verified with the
+  Admin SDK. Phase 1 needs no server session cookies because the dashboard talks to
+  Firestore directly.
 
-## ADR-004 — `profiles` instead of a custom `users` table
-**Status:** Accepted. Supabase Auth owns identities in `auth.users`. The spec's `users`
-table becomes `public.profiles` keyed by the same UUID, created by trigger on signup.
+## ADR-004 — Data model: everything under `/users/{uid}`
+**Status:** Accepted. The profile and preferences live in one doc, `/users/{uid}`
+(`preferences` map). The spec's `user_preferences` and `notification_preferences`
+merge into it. Owned entities are subcollections: `tasks`, `projects`, `goals`,
+`goalCheckins`, `milestones`, `habits`, `habitLogs`, `taskEvents`. Ownership is
+structural (the path), so rules are simple and impossible to forget.
 
 ## ADR-005 — Floating local dates for task due/scheduled; instants for events
-**Status:** Proposed. **Deviation from spec** (`due_at`/`scheduled_at` timestamptz).
-Tasks store `due_date date` + optional `due_time time` (same for scheduled), interpreted
-in the profile timezone. Reasons: most personal tasks are date-only ("due Friday"); a
-timestamptz for a date-only task needs a fake time and shifts day when the timezone
-changes or around DST. Calendar events, notifications and audit timestamps remain
-`timestamptz` (UTC) because they are real instants. All "today/overdue" computations
-derive "today" from the user's IANA timezone (never a fixed offset).
+**Status:** Proposed. **Deviation from the spec** (`due_at`/`scheduled_at`). Tasks
+store `dueDate` as `'YYYY-MM-DD'` plus an optional `dueTime` `'HH:MM'` (scheduled
+works the same way), interpreted in the profile timezone. "Due Friday" stays Friday
+through DST changes and travel, and ISO strings sort and compare correctly in queries
+and rules. Calendar events, notifications and audit records use Firestore Timestamps
+because they are real instants.
 
-## ADR-006 — Single preferences table
-**Status:** Proposed. **Deviation from spec.** `user_preferences` and
-`notification_preferences` overlapped (briefing time, quiet hours). They are merged
-into `user_preferences` to keep one source of truth.
+## ADR-006 — Single preferences location
+**Status:** Accepted (see ADR-004).
 
-## ADR-007 — Recurrence: RRULE evaluated in app, completion atomic in DB
-**Status:** Proposed. `recurrence_rule` stores an RFC 5545 RRULE; the app expands it
-with the `rrule` library in the user's timezone. Each occurrence is its own task row
-sharing `recurrence_series_id`, keyed by `recurrence_occurrence`. Completion calls the
-`complete_task()` RPC which marks done and inserts the next occurrence in one
-transaction; a unique index on `(series, occurrence)` makes double-completion
-(double-tap, retry, AI duplicate call) harmless. Only one open occurrence exists at a
-time, so history is preserved without pre-generating rows.
+## ADR-007 — Recurrence: RRULE in the app, idempotent occurrence ids
+**Status:** Proposed. `recurrenceRule` (RFC 5545) is expanded with the `rrule` library
+in the user's timezone. Each occurrence is its own task with a shared
+`recurrenceSeriesId`. Completing one uses a batched write that marks it complete and
+creates the next occurrence at the deterministic id `{seriesId}_{YYYY-MM-DD}`. A
+double tap, a retry or a duplicate AI call writes the same document, so it can't
+create a duplicate. Batches (unlike transactions) work offline.
 
 ## ADR-008 — Habits use "N per period", not RRULE
-**Status:** Proposed. **Deviation from spec** (`frequency_rule`). "3× per week, any
-day" can't be expressed as an RRULE. Habits have `period` (day/week/month),
-`target_per_period`, optional `preferred_weekdays`.
+**Status:** Proposed. **Deviation from the spec.** "3× per week, any day" can't be
+written as an RRULE. Fields: `period` (day/week/month), `targetPerPeriod`, and optional
+`preferredWeekdays`.
 
-## ADR-009 — Additional tables beyond the spec schema
-**Status:** Proposed. The spec requires features its schema didn't cover:
-- `task_dependencies` (§4.6) with DB-level cycle prevention.
-- `milestones` (§3.2D, §5.2) belonging to exactly one project or goal.
-- `goal_checkins` + numeric metric columns on `goals` (§5.2 "don't derive progress from
-  task counts"; also powers "goals without recent progress").
-- `task_events` append-only audit log (§11.5 audit history, §13.2 undo, §6.3
-  repeatedly-postponed detection). Written by trigger so no code path can skip it.
-- `tasks.postpone_count`/`last_postponed_at` maintained by trigger.
+## ADR-009 — Additional entities beyond the spec schema
+**Status:** Proposed. Task `dependsOn` (§4.6), `milestones` (§3.2D/§5.2),
+`goalCheckins` + numeric goal metrics (§5.2), the `taskEvents` audit log (§11.5, undo
+§13.2, postponement detection §6.3), and `postponeCount`/`lastPostponedAt` on tasks.
 
-## ADR-010 — Cross-user integrity via composite foreign keys
-**Status:** Accepted. RLS checks the row being written, not the rows it references.
-Child tables reference parents by `(id, user_id)` so a task can never point at another
-user's project, even with a policy bug. Uses PG15+ `ON DELETE SET NULL (col)`.
+## ADR-010 — Integrity enforcement split between rules and services
+**Status:** Accepted.
+- **Security Rules** (enforced for every client): ownership; allowed fields; enums;
+  string lengths; date/time formats; time requires date; `completedAt` ⇔ completed;
+  server timestamps; immutable `createdAt`; `postponeCount` increments exactly when a
+  date moves later; project/goal/milestone/habit references must exist in the same
+  user's subtree; milestone belongs to exactly one parent; audit log read-only.
+- **Services** (rules can't express these): dependency-cycle detection, `dependsOn`
+  target existence, recurrence calculation, duplicate detection for AI capture.
+- **Cloud Functions:** the audit log (`onDocumentWritten` on tasks → `taskEvents`) and
+  cascading cleanup when a project or goal is deleted (unset references).
 
-## ADR-011 — Backend talks to Postgres as the user
-**Status:** Accepted. Request handlers use the user's JWT; RLS is enforced for our own
-code. Service-role key only in scheduled-job handlers. AI tools run through the same
-user-scoped services.
+## ADR-011 — Server access via a uid-scoped Admin SDK wrapper
+**Status:** Accepted. The Admin SDK bypasses rules, so `lib/firebase/admin.ts` exposes
+only `forUser(uid)`, which returns collection references under `/users/{uid}`. The uid
+always comes from a verified ID token or, for scheduled jobs, from iterating owners.
+Writes from the server stamp `source: 'assistant' | 'voice' | 'system'`.
 
-## ADR-012 — Scheduling via Supabase pg_cron → authenticated job endpoint
-**Status:** Proposed. Vercel Cron on Hobby is limited to daily schedules and Pro to
-per-minute with plan cost; per-user local-time briefings need minute granularity. Plan:
-`pg_cron` (every minute) → `pg_net` POST to `/api/jobs/tick` with a secret header →
-idempotent job runner keyed by `(user, job_type, local_date)`. Scheduling stays
-independent of AI. Alternative if preferred: Vercel Pro cron. Decide before Phase 4.
+## ADR-012 — Scheduling via scheduled Cloud Functions
+**Status:** Proposed (supersedes the pg_cron plan). An `onSchedule` function runs every
+5 minutes and processes due briefings, reviews and monitors. Each run is idempotent,
+keyed by `{uid}_{jobType}_{localDate}` in a `jobRuns` collection. It is independent of
+the AI. Requires the **Blaze** plan.
 
-## ADR-013 — Validation with Zod, shared across forms, API and AI tools
-**Status:** Proposed. One schema per input in `lib/validation`, used by React Hook Form,
-route handlers and (Phase 2) AI tool definitions, so the AI can't send anything a form
-couldn't.
+## ADR-013 — Validation with Zod, shared by forms, services and AI tools
+**Status:** Proposed. Zod schemas mirror `firestore.rules`. When the two disagree, the
+rules win, and the rules tests catch the drift.
 
-## ADR-014 — Data fetching: Server Components + route handlers + TanStack Query
-**Status:** Proposed. Server Components render initial data; client mutations go
-through `/api/*` route handlers (the mandated REST surface, reused by the Apple
-companion and AI). TanStack Query handles optimistic updates, retries and cache;
-Supabase Realtime invalidates queries on remote changes. Mutating route handlers
-verify `Origin` (CSRF) and require auth.
+## ADR-014 — Data access: client SDK + `onSnapshot`; REST routes where a server is needed
+**Status:** Proposed. **Deviation from the spec's REST surface for Phase 1.** The
+dashboard reads with realtime `onSnapshot` listeners and writes through services with
+the client SDK. `/api/*` routes are added when there is a server-side caller: AI chat
+and tools (Phase 2), voice sessions (3), the notification job (4) and the Apple
+companion (5, which may also use the Firebase Swift SDK directly). The spec's
+`/api/tasks` endpoints then wrap the same services.
 
-## ADR-015 — Offline support scope
-**Status:** Proposed. Phase 1 delivers: optimistic updates, automatic retry of failed
-mutations, a visible "unsynced changes" state, and Realtime resubscription on
-reconnect. Full offline-first (IndexedDB queue with conflict resolution) is deferred to
-after Phase 4 — it is the largest hidden cost in the mandate and not needed for MVP.
+## ADR-015 — Offline support
+**Status:** Accepted. Firestore's persistent multi-tab IndexedDB cache is enabled. Reads
+and writes work offline and sync on reconnect, which meets the spec's offline test
+item in Phase 1. The UI shows pending-write state through `hasPendingWrites`. Conflicts
+resolve last-write-wins per field. That is acceptable for a single user.
 
 ## ADR-016 — Apple Calendar path
-**Status:** Deferred (Phase 5), with notes.
-- iOS restricts background execution, so an iOS-only EventKit companion syncs only
-  when opened or on best-effort background refresh. A **macOS** companion (menu-bar
-  app / login item) can sync continuously and is the more reliable first target if the
-  owner has a Mac that is usually on.
-- Alternative worth evaluating: iCloud **CalDAV** with an app-specific password (not the
-  Apple Account password) would allow server-side sync without a native app, at the
-  cost of storing an encrypted credential. Needs owner sign-off.
-- Interim (optional, Phase 1–4): read-only import of a published/exported `.ics`.
+**Status:** Deferred (Phase 5). The companion can use the Firebase Apple SDK (same Auth
+account, rules-guarded Firestore) and write `calendarEvents` directly, so it needs no
+custom sync API. iOS background limits mean a macOS companion (login item) syncs more
+reliably. Alternative: iCloud CalDAV with an app-specific password. Owner to decide.
 
 ## ADR-017 — AI memory storage
-**Status:** Deferred (Phase 2). `memories` with categories (preference/context/decision),
-source, confidence, expiry; `pgvector` embeddings for retrieval. All memories visible
-and editable in Settings.
+**Status:** Deferred (Phase 2). A `memories` subcollection with category, source,
+confidence and expiry, using Firestore vector search (`findNearest`) on embeddings for
+retrieval. Memories can be viewed, edited and deleted in Settings.
+
+## ADR-018 — Text search
+**Status:** Accepted. Firestore has no full-text search. A single user's open tasks fit
+comfortably in memory, so search filters client-side over the cached collection, and
+the AI `search_tasks` tool filters on the server. Revisit if the data grows.
+
+## ADR-019 — Push notifications via Firebase Cloud Messaging
+**Status:** Proposed (Phase 4). FCM web push with a service worker replaces raw
+VAPID/web-push. iOS still requires the PWA to be installed to the Home Screen (iOS
+16.4+). The briefing is always available in the dashboard as a fallback.
+
+---
+
+## Superseded
+- *Supabase Postgres, RLS, SQL migrations, pg_cron (original ADR-001/004/010/011/012).*
+  Replaced by the owner's switch to Firebase on 2026-12-01. The equivalent guarantees
+  were moved into Security Rules, services and Cloud Functions (ADR-010).
