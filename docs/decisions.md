@@ -175,6 +175,17 @@ session cookies verified on the server.
 The current tz database (2026e) has British Columbia on UTC−7 year-round from March
 2026. Tests assert this so a regression to hard-coded offsets would be caught.
 
+## ADR-026 — Same-origin auth helper for Safari / iOS
+**Status:** Accepted. Google sign-in via `signInWithPopup` loads a helper page from
+`authDomain` (`*.firebaseapp.com`). Safari (and Chrome with third-party storage
+blocked) partitions that page's storage, breaking sign-in ("The requested action is
+invalid", `DB_TIMEOUT`). Fix, per Firebase's guidance for third-party-storage-blocking
+browsers: `next.config.ts` rewrites `/__/auth/*` and `/__/firebase/*` to the Firebase
+auth domain, and with `NEXT_PUBLIC_FIREBASE_AUTH_PROXY=true` the client uses the app's
+own host as `authDomain`. Each host the app runs on must have
+`https://<host>/__/auth/handler` (or `http://localhost:3000/...` locally) added as an
+authorised redirect URI on the project's Google OAuth web client. Required for iPhone.
+
 ## ADR-019 — Push notifications via Firebase Cloud Messaging
 **Status:** Proposed (Phase 4). FCM web push with a service worker replaces raw
 VAPID/web-push. iOS still requires the PWA to be installed to the Home Screen (iOS

@@ -19,17 +19,27 @@ import {
   type Firestore,
 } from "firebase/firestore";
 
+/** Local development/testing against the Firebase Emulator Suite (never in production). */
+export const usingEmulators = process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATORS === "true";
+
+/**
+ * When enabled, sign-in helper pages are served from the app's own host via the
+ * /__/auth rewrite in next.config.ts, so browsers that block third-party storage
+ * (Safari, iOS) can complete Google sign-in. Requires the app's
+ * https://<host>/__/auth/handler to be an authorised redirect URI on the Google OAuth
+ * client (see README → "Sign-in on Safari / iPhone").
+ */
+const useAuthProxy = process.env.NEXT_PUBLIC_FIREBASE_AUTH_PROXY === "true" && !usingEmulators;
+
 const firebaseConfig: FirebaseOptions = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
-  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
+  authDomain:
+    useAuthProxy && typeof window !== "undefined" ? window.location.host : process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
   projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
   storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,
   messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
   appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
 };
-
-/** Local development/testing against the Firebase Emulator Suite (never in production). */
-export const usingEmulators = process.env.NEXT_PUBLIC_USE_FIREBASE_EMULATORS === "true";
 
 const missing = Object.entries(firebaseConfig)
   .filter(([, value]) => !value)

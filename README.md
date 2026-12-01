@@ -31,6 +31,14 @@ npm run dev                   # http://localhost:3000
 Publish `firestore.rules` to your Firebase project (console → Firestore → Rules, or
 `npx firebase deploy --only firestore`) before signing in.
 
+### Sign-in on Safari / iPhone
+Safari blocks the cross-site storage Google sign-in normally uses (ADR-026). To fix:
+1. Google Cloud console → APIs & Services → Credentials → **Web client (auto created by
+   Google Service)** → add `http://localhost:3000` under *Authorised JavaScript origins*
+   and `http://localhost:3000/__/auth/handler` under *Authorised redirect URIs* → Save.
+   (Add the equivalent `https://` entries for any hosted address later.)
+2. Add `NEXT_PUBLIC_FIREBASE_AUTH_PROXY=true` to `.env.local` and restart `npm run dev`.
+
 ### Local development without touching real data
 ```bash
 npm run emulators       # terminal 1: Auth + Firestore emulators (needs Java 21+)
