@@ -80,5 +80,10 @@ export function describeAuthError(error: unknown): string {
   if (code === "auth/operation-not-allowed") return "Google sign-in isn't enabled for this Firebase project.";
   if (code === "auth/admin-restricted-operation") return "New accounts are disabled for this app.";
   if (code === "auth/network-request-failed") return "No connection. Check your network and try again.";
-  return "Sign-in failed. Please try again.";
+  if (code === "auth/web-storage-unsupported" || code === "auth/internal-error")
+    return `Your browser blocked the storage Google sign-in needs (${code}). See README → “Sign-in on Safari / iPhone”.`;
+  if (code === "auth/invalid-api-key" || code === "auth/api-key-not-valid.-please-pass-a-valid-api-key.")
+    return `The Firebase API key in .env.local isn't valid (${code}).`;
+  // Always show the code so problems can be diagnosed.
+  return `Sign-in failed${code ? ` (${code})` : ""}. Please try again.`;
 }

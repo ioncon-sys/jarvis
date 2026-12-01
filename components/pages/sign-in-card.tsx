@@ -33,6 +33,8 @@ export function SignInCard() {
     try {
       await fn();
     } catch (e) {
+      // Also printed in the `npm run dev` Terminal window (Next.js forwards browser logs).
+      console.error("[atlas] sign-in failed:", (e as { code?: string })?.code, (e as Error)?.message);
       setError(describeAuthError(e));
     } finally {
       setBusy(false);
